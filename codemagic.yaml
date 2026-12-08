@@ -1,0 +1,56 @@
+workflows:
+  wifinet-ios:
+    name: Wifi Net iOS -> TestFlight
+    instance_type: mac_mini_m2
+    max_build_duration: 40
+    integrations:
+      app_store_connect: techplus-crewjob
+    environment:
+      vars:
+        APP_STORE_APPLE_ID: "6844461112"
+        BUNDLE_ID: "com.seaconnect.wifinet.ios"
+      xcode: latest
+    scripts:
+      - name: Cai XcodeGen va tao du an
+        script: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Tang so build
+        script: |
+          BUILD=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID" 2>/dev/null || echo 0)
+          case "$BUILD" in ''|*[!0-9]*) BUILD=0;; esac
+          NEXT=$((BUILD + 1))
+          echo "Build number: $NEXT"
+          sed -i '' "s/CURRENT_PROJECT_VERSION: \"[0-9]*\"/CURRENT_PROJECT_VERSION: \"$NEXT\"/" project.yml
+          xcodegen generate
+      - name: Dong goi va ky bang Apple Cloud Signing
+        script: |
+          set -o pipefail
+          K="$APP_STORE_CONNECT_PRIVATE_KEY"
+          case "$K" in
+            @file:*) cp "${K#@file:}" /tmp/asc.p8 ;;
+            *) printf '%s\n' "$K" > /tmp/asc.p8 ;;
+          esac
+          mkdir -p build/ios/ipa
+          cat > /tmp/export.plist <<EOT
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>teamID</key><string>JTX3K26QVJ</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>destination</key><string>export</string>
+          </dict></plist>
+          EOT
+          xcodebuild -project WifiNet.xcodeproj -scheme WifiNet -configuration Release -destination 'generic/platform=iOS' -archivePath build/WifiNet.xcarchive archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= > /tmp/archive.log 2>&1 || { echo "ARCHIVE FAILED"; grep -E "error:" /tmp/archive.log | sort -u | head -40; tail -20 /tmp/archive.log; exit 1; }
+          APP=$(ls -d build/WifiNet.xcarchive/Products/Applications/*.app | head -1)
+          codesign --force --sign - "$APP"
+          xcodebuild -exportArchive -archivePath build/WifiNet.xcarchive -exportPath build/ios/ipa -exportOptionsPlist /tmp/export.plist -allowProvisioningUpdates -authenticationKeyPath /tmp/asc.p8 -authenticationKeyID "$APP_STORE_CONNECT_KEY_IDENTIFIER" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID" > /tmp/export.log 2>&1 || { echo "EXPORT FAILED"; grep -E "error:" /tmp/export.log | sort -u | head -30; tail -20 /tmp/export.log; exit 1; }
+          ls -la build/ios/ipa
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/archive.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
