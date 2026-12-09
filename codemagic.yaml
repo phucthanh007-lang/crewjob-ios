@@ -56,10 +56,15 @@ workflows:
         submit_to_testflight: false
 
   wifinet-screenshots:
-    name: Wifi Net - chup anh man hinh App Store
+    name: Wifi Net - chup anh va dien ho so App Store
     instance_type: mac_mini_m2
-    max_build_duration: 30
+    max_build_duration: 40
+    integrations:
+      app_store_connect: techplus-crewjob
     environment:
+      vars:
+        APP_STORE_APPLE_ID: "6844461112"
+        APP_VERSION: "1.0.0"
       xcode: latest
     scripts:
       - name: Build ban simulator
@@ -93,6 +98,11 @@ workflows:
           shot shipadmin "-demoOpenUser" 4-cong-data
           sips -g pixelWidth -g pixelHeight shots/*.png
           cd shots && zip -q ../wifinet-shots.zip *.png
+      - name: Dien ho so App Store qua API
+        script: |
+          python3 -m venv /tmp/asc && /tmp/asc/bin/pip install -q pyjwt cryptography requests
+          /tmp/asc/bin/python tools/asc_metadata.py shots 2>&1 | tee /tmp/asc.log
     artifacts:
       - shots/*.png
       - wifinet-shots.zip
+      - /tmp/asc.log
