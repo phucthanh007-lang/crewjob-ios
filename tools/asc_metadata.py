@@ -174,34 +174,43 @@ def app_info():
     except Exception as e:
         print("  LOI phu de:", e); errors.append("phu de")
     try:
-        ar = call("GET", f"/v1/appInfos/{iid}/ageRatingDeclaration")["data"]
-        print("  age rating hien tai:", json.dumps(ar["attributes"], ensure_ascii=False))
-        want = {}
-        for k, v in ar["attributes"].items():
-            if isinstance(v, bool) or k in ("gambling", "unrestrictedWebAccess", "lootBox", "messagingAndChat",
-                                            "userGeneratedContent", "advertising", "ageAssurance",
-                                            "healthOrWellnessTopics", "parentalControls", "seventeenPlus",
-                                            "gamblingAndContests"):
-                want[k] = False
-            elif k in ("kidsAgeBand", "ageRatingOverride", "ageRatingOverrideV2", "koreaAgeRatingOverride",
-                       "developerAgeRatingInfoUrl"):
-                continue
-            else:
-                want[k] = "NONE"
+        age_rating(iid)
+    except Exception as e:
+        print("  LOI do tuoi:", e); errors.append("do tuoi")
+
+
+BOOL_HINT = {"advertising", "gambling", "lootBox", "messagingAndChat", "parentalControls", "ageAssurance",
+             "unrestrictedWebAccess", "userGeneratedContent", "healthOrWellnessTopics", "datingAndRelationships",
+             "sharedLocation", "socialMedia", "socialMediaAgeRestricted"}
+SKIP = {"kidsAgeBand", "ageRatingOverride", "ageRatingOverrideV2", "koreaAgeRatingOverride",
+        "developerAgeRatingInfoUrl", "gracRatingClassificationNumber"}
+
+
+def age_rating(iid):
+    import re
+    ar = call("GET", f"/v1/appInfos/{iid}/ageRatingDeclaration")["data"]
+    want = {k: (False if (k in BOOL_HINT or isinstance(v, bool)) else "NONE")
+            for k, v in ar["attributes"].items() if k not in SKIP}
+    for _ in range(40):
         try:
             call("PATCH", f"/v1/ageRatingDeclarations/{ar['id']}", {"data": {
                 "type": "ageRatingDeclarations", "id": ar["id"], "attributes": want}})
-            print("  do tuoi: tat ca NONE/false")
+            print("  do tuoi: xong", json.dumps(want))
+            return
         except Exception as e:
-            print("  PATCH chung loi, thu tung muc:", e)
-            for k, v in want.items():
-                try:
-                    call("PATCH", f"/v1/ageRatingDeclarations/{ar['id']}", {"data": {
-                        "type": "ageRatingDeclarations", "id": ar["id"], "attributes": {k: v}}})
-                except Exception as e2:
-                    print("   bo qua", k, str(e2)[:200])
-    except Exception as e:
-        print("  LOI do tuoi:", e); errors.append("do tuoi")
+            msg = str(e)
+            m = re.search(r"attribute '(\w+)'\. Expected a (\w+)", msg)
+            if m:
+                k, typ = m.group(1), m.group(2)
+                want[k] = False if typ == "BOOLEAN" else "NONE"
+                print("  sua kieu", k, "->", typ)
+                continue
+            m = re.search(r'"pointer" : "/data/attributes/(\w+)"', msg)
+            if m and m.group(1) in want:
+                print("  bo", m.group(1), msg[msg.find('"detail"'):msg.find('"detail"') + 200])
+                want.pop(m.group(1))
+                continue
+            raise
 
 
 @step("Quyen noi dung (content rights)")
@@ -315,6 +324,12 @@ def availability():
                                    "territoryAvailabilities": {"data": refs}}},
         "included": inc})
 
+
+if __name__ == "__main__" and os.environ.get("ASC_ONLY") == "agerating":
+    infos = call("GET", f"/v1/apps/{APP_ID}/appInfos")["data"]
+    step("Do tuoi")(age_rating)(infos[0]["id"])
+    print("\nCac buoc loi:", errors or "khong co")
+    sys.exit(0)
 
 if __name__ == "__main__":
     folder = sys.argv[1] if len(sys.argv) > 1 else "shots"

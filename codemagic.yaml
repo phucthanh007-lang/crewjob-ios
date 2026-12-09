@@ -106,3 +106,19 @@ workflows:
       - shots/*.png
       - wifinet-shots.zip
       - /tmp/asc.log
+
+  wifinet-asc-fix:
+    name: Wifi Net - sua ho so App Store (do tuoi)
+    instance_type: linux_x2
+    max_build_duration: 15
+    integrations:
+      app_store_connect: techplus-crewjob
+    environment:
+      vars:
+        APP_STORE_APPLE_ID: "6844461112"
+        ASC_ONLY: "agerating"
+    scripts:
+      - name: Do tuoi qua API
+        script: |
+          python3 -m venv /tmp/asc && /tmp/asc/bin/pip install -q pyjwt cryptography requests
+          /tmp/asc/bin/python tools/asc_metadata.py
