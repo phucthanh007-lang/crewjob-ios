@@ -132,6 +132,9 @@ enum Keychain {
 enum API {
     static func request<T: Decodable>(_ method: String, _ path: String,
                                       body: [String: Any]? = nil, token: String? = nil) async throws -> T {
+        #if DEBUG
+        if Demo.role != nil, let d = Demo.json(for: path) { return try JSONDecoder().decode(T.self, from: d) }
+        #endif
         var req = URLRequest(url: Config.baseURL.appendingPathComponent(path))
         if path.contains("?"), let u = URL(string: Config.baseURL.absoluteString + path) { req.url = u }
         req.httpMethod = method
@@ -205,3 +208,64 @@ enum Fmt {
         }
     }
 }
+
+// MARK: - Che do du lieu mau (chi co trong ban Debug, dung de chup anh man hinh)
+#if DEBUG
+enum Demo {
+    static var args: [String] { ProcessInfo.processInfo.arguments }
+    static var role: String? {
+        guard let i = args.firstIndex(of: "-demoRole"), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+    static var openUser: Bool { args.contains("-demoOpenUser") }
+
+    private static func ts(_ seconds: Double) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return f.string(from: Date().addingTimeInterval(seconds))
+    }
+    private static let gb: Int64 = 1_000_000_000
+    private static let ship: [String: Any] = ["code": "SEASTAR01", "name": "SEA STAR 01"]
+    private static var router: [String: Any] { ["status": "online", "last_sync": ts(-90)] }
+
+    private static func acc(_ id: Int, _ user: String, _ name: String, _ status: String,
+                            limit: Int64, used: Int64, online: Bool, days: Double) -> [String: Any] {
+        let d: [String: Any] = ["id": id, "username": user, "full_name": name, "status": status,
+         "limit_bytes": limit * gb / 10, "used_bytes": used * gb / 10, "unlimited": false,
+         "package": "Gói \(limit / 10) GB", "cycle": "fixed", "expires_at": ts(days * 86400),
+         "remaining_bytes": max(0, (limit - used) * gb / 10), "online": online,
+         "last_used_at": ts(online ? -60 : -7200)]
+        return d
+    }
+
+    private static var users: [[String: Any]] {
+        [acc(1, "TV2201", "Nguyễn Văn Hùng", "active", limit: 200, used: 74, online: true, days: 18),
+         acc(2, "TV2202", "Trần Minh Đức", "active", limit: 100, used: 63, online: true, days: 12),
+         acc(3, "TV2203", "Lê Quang Huy", "exhausted", limit: 50, used: 50, online: false, days: 9),
+         acc(4, "TV2204", "Phạm Thanh Tùng", "active", limit: 200, used: 31, online: false, days: 25),
+         acc(5, "TV2205", "Hoàng Văn Nam", "ready", limit: 100, used: 0, online: false, days: 30),
+         acc(6, "TV2206", "Vũ Đình Long", "active", limit: 100, used: 88, online: true, days: 6),
+         acc(7, "TV2207", "Đỗ Mạnh Cường", "disabled", limit: 50, used: 12, online: false, days: 14)]
+    }
+
+    static func json(for path: String) -> Data? {
+        let obj: Any
+        if path.hasPrefix("/api/wifi/me") {
+            obj = ["account": users[0], "ship": ship, "router": router] as [String: Any]
+        } else if path.hasPrefix("/api/shipadmin/me") {
+            obj = ["admin": ["username": "master", "name": "Thuyền trưởng"] as [String: Any], "ship": ship, "router": router,
+                   "totals": ["accounts": users.count, "used": Int64(318) * gb / 10, "limit_total": Int64(800) * gb / 10] as [String: Any],
+                   "topup_choices": [5, 10, 20]] as [String: Any]
+        } else if path.hasPrefix("/api/shipadmin/users") && path.hasSuffix("/topup") {
+            obj = users[0]
+        } else if path.hasPrefix("/api/shipadmin/users") && !path.dropFirst("/api/shipadmin/users".count).contains("/") {
+            obj = users
+        } else {
+            obj = ["ok": true] as [String: Any]
+        }
+        return try? JSONSerialization.data(withJSONObject: obj)
+    }
+}
+#endif

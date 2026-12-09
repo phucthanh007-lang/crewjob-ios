@@ -82,6 +82,9 @@ struct ShipAdminView: View {
             if force { _ = try? await (session.call("POST", "/api/shipadmin/refresh") as Ack) }
             me = try await session.call("GET", "/api/shipadmin/me")
             users = try await session.call("GET", "/api/shipadmin/users")
+            #if DEBUG
+            if Demo.openUser, selected == nil { selected = users.first }
+            #endif
         } catch { self.error = error.localizedDescription }
     }
 }

@@ -11,6 +11,12 @@ final class Session: ObservableObject {
     private init() {
         token = Keychain.get("token")
         role = Keychain.get("role")
+        #if DEBUG
+        if let r = Demo.role {
+            token = r == "none" ? nil : "demo"
+            role = r == "none" ? nil : r
+        }
+        #endif
     }
 
     var isLoggedIn: Bool { token != nil && role != nil }

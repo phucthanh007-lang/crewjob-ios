@@ -53,4 +53,46 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        submit_to_testflight: true
+        submit_to_testflight: false
+
+  wifinet-screenshots:
+    name: Wifi Net - chup anh man hinh App Store
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Build ban simulator
+        script: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -project WifiNet.xcodeproj -scheme WifiNet -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO build > /tmp/sim.log 2>&1 || { grep -E "error:" /tmp/sim.log | sort -u | head -40; tail -20 /tmp/sim.log; exit 1; }
+      - name: Chup anh
+        script: |
+          set -x
+          APP=build/dd/Build/Products/Debug-iphonesimulator/WifiNet.app
+          xcrun simctl list devices available | grep -i iphone
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone [0-9]+ Pro Max" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          [ -n "$DEV" ] || DEV=$(xcrun simctl list devices available | grep -E "iPhone.*Pro Max" | tail -1 | grep -oE '[0-9A-F]{8}-[0-9A-F-]{27}')
+          echo "Device: $DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl ui "$DEV" appearance light || true
+          xcrun simctl status_bar "$DEV" override --time "9:41" --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularMode active --cellularBars 4 --operatorName "" || true
+          xcrun simctl install "$DEV" "$APP"
+          mkdir -p shots
+          shot() {
+            xcrun simctl terminate "$DEV" com.seaconnect.wifinet.ios || true
+            xcrun simctl launch "$DEV" com.seaconnect.wifinet.ios -AppleLanguages "(vi)" -AppleLocale vi_VN -demoRole "$1" $2
+            sleep 8
+            xcrun simctl io "$DEV" screenshot "shots/$3.png"
+          }
+          shot none "" 1-dang-nhap
+          shot wifi "" 2-thuyen-vien
+          shot shipadmin "" 3-quan-ly
+          shot shipadmin "-demoOpenUser" 4-cong-data
+          sips -g pixelWidth -g pixelHeight shots/*.png
+          cd shots && zip -q ../wifinet-shots.zip *.png
+    artifacts:
+      - shots/*.png
+      - wifinet-shots.zip
